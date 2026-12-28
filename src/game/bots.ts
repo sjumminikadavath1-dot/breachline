@@ -135,9 +135,14 @@ let sharedHumanGeo: {
   waist: THREE.CylinderGeometry;
   chest: THREE.CylinderGeometry;
   neck: THREE.CylinderGeometry;
+  collar: THREE.CylinderGeometry;
   head: THREE.SphereGeometry;
-  nose: THREE.ConeGeometry;
+  noseBridge: THREE.BoxGeometry;
+  noseTip: THREE.SphereGeometry;
   eye: THREE.SphereGeometry;
+  eyelid: THREE.SphereGeometry;
+  brow: THREE.BoxGeometry;
+  lips: THREE.BoxGeometry;
   upperArm: THREE.CapsuleGeometry;
   foreArm: THREE.CapsuleGeometry;
   hand: THREE.BoxGeometry;
@@ -145,33 +150,62 @@ let sharedHumanGeo: {
   shin: THREE.CapsuleGeometry;
   knee: THREE.SphereGeometry;
   boot: THREE.BoxGeometry;
-  vest: THREE.BoxGeometry;
+  plateFront: THREE.ExtrudeGeometry;
+  strap: THREE.BoxGeometry;
   pouch: THREE.BoxGeometry;
   pauldron: THREE.SphereGeometry;
+  pauldronStripe: THREE.BoxGeometry;
   ear: THREE.SphereGeometry;
 } | null = null;
+
+function createBeveledPlateGeo(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.145, -0.14);
+  s.lineTo(0.145, -0.14);
+  s.lineTo(0.15, 0.055);
+  s.lineTo(0.09, 0.135);
+  s.lineTo(-0.09, 0.135);
+  s.lineTo(-0.15, 0.055);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: 0.032,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.008,
+    bevelSegments: 2
+  });
+  g.center();
+  return g;
+}
 
 function getSharedHumanGeometries() {
   if (sharedHumanGeo) return sharedHumanGeo;
   sharedHumanGeo = {
-    pelvis: new THREE.CylinderGeometry(0.165, 0.155, 0.16, 16),
-    waist: new THREE.CylinderGeometry(0.155, 0.15, 0.22, 16),
-    chest: new THREE.CylinderGeometry(0.205, 0.16, 0.34, 18),
-    neck: new THREE.CylinderGeometry(0.068, 0.078, 0.12, 14),
-    head: new THREE.SphereGeometry(0.125, 22, 18),
-    nose: new THREE.ConeGeometry(0.022, 0.055, 8),
-    eye: new THREE.SphereGeometry(0.021, 14, 10),
-    upperArm: new THREE.CapsuleGeometry(0.056, 0.23, 6, 12),
-    foreArm: new THREE.CapsuleGeometry(0.048, 0.22, 6, 12),
-    hand: new THREE.BoxGeometry(0.07, 0.1, 0.048),
-    thigh: new THREE.CapsuleGeometry(0.088, 0.34, 6, 14),
-    shin: new THREE.CapsuleGeometry(0.068, 0.33, 6, 12),
-    knee: new THREE.SphereGeometry(0.064, 12, 10),
-    boot: new THREE.BoxGeometry(0.115, 0.11, 0.26),
-    vest: new THREE.BoxGeometry(0.36, 0.28, 0.26),
-    pouch: new THREE.BoxGeometry(0.085, 0.105, 0.065),
-    pauldron: new THREE.SphereGeometry(0.095, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.65),
-    ear: new THREE.SphereGeometry(0.024, 8, 8)
+    pelvis: new THREE.CylinderGeometry(0.16, 0.152, 0.15, 18),
+    waist: new THREE.CylinderGeometry(0.152, 0.146, 0.22, 18),
+    chest: new THREE.CylinderGeometry(0.196, 0.152, 0.34, 20),
+    neck: new THREE.CylinderGeometry(0.062, 0.072, 0.13, 16),
+    collar: new THREE.CylinderGeometry(0.088, 0.122, 0.072, 18),
+    head: new THREE.SphereGeometry(0.125, 24, 20),
+    noseBridge: new THREE.BoxGeometry(0.019, 0.044, 0.026),
+    noseTip: new THREE.SphereGeometry(0.013, 10, 8),
+    eye: new THREE.SphereGeometry(0.0175, 14, 12),
+    eyelid: new THREE.SphereGeometry(0.0198, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    brow: new THREE.BoxGeometry(0.038, 0.0085, 0.012),
+    lips: new THREE.BoxGeometry(0.044, 0.0085, 0.014),
+    upperArm: new THREE.CapsuleGeometry(0.054, 0.23, 6, 12),
+    foreArm: new THREE.CapsuleGeometry(0.046, 0.22, 6, 12),
+    hand: new THREE.BoxGeometry(0.068, 0.096, 0.046),
+    thigh: new THREE.CapsuleGeometry(0.086, 0.34, 6, 14),
+    shin: new THREE.CapsuleGeometry(0.066, 0.33, 6, 12),
+    knee: new THREE.SphereGeometry(0.062, 12, 10),
+    boot: new THREE.BoxGeometry(0.112, 0.11, 0.26),
+    plateFront: createBeveledPlateGeo(),
+    strap: new THREE.BoxGeometry(0.048, 0.024, 0.26),
+    pouch: new THREE.BoxGeometry(0.078, 0.098, 0.055),
+    pauldron: new THREE.SphereGeometry(0.086, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    pauldronStripe: new THREE.BoxGeometry(0.022, 0.014, 0.095),
+    ear: new THREE.SphereGeometry(0.022, 8, 8)
   };
   return sharedHumanGeo;
 }
@@ -195,55 +229,65 @@ export function createCharacterRig(
   const suitMat = new THREE.MeshStandardMaterial({
     color: forViewer ? look.suit : isEnemy ? 0x2a1b20 : look.suit,
     normalMap: cm.fabricNorm,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 0.88,
-    metalness: 0.06,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughness: 0.9,
+    metalness: 0.04,
     emissive: isEnemy && !forViewer ? 0x420b12 : 0x000000,
     emissiveIntensity: isEnemy && !forViewer ? 0.3 : 0
   });
   const plateMat = new THREE.MeshStandardMaterial({
     color: look.plate,
     normalMap: cm.plateNorm,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughness: 0.42,
-    metalness: 0.56
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.54,
+    metalness: 0.34
   });
   const trimColor = forViewer ? look.trim : isEnemy ? 0xff4655 : look.trim;
   const trimMat = new THREE.MeshStandardMaterial({
     color: trimColor,
-    roughness: 0.28,
-    metalness: 0.48,
+    roughness: 0.44,
+    metalness: 0.28,
     emissive: trimColor,
-    emissiveIntensity: forViewer ? 0.16 : isEnemy ? 0.5 : 0.28
+    emissiveIntensity: forViewer ? 0.04 : isEnemy ? 0.45 : 0.22
   });
   const leatherMat = new THREE.MeshStandardMaterial({
     color: look.leather,
     normalMap: cm.leatherNorm,
-    normalScale: new THREE.Vector2(0.9, 0.9),
-    roughness: 0.64,
-    metalness: 0.12
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.68,
+    metalness: 0.1
   });
   const skinMat = new THREE.MeshPhysicalMaterial({
     color: look.skin,
     normalMap: cm.skinNorm,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 0.66,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughness: 0.64,
     metalness: 0.0,
-    sheen: 0.35,
+    sheen: 0.32,
     sheenColor: new THREE.Color(0xffb8a0),
-    sheenRoughness: 0.6
+    sheenRoughness: 0.65
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: look.hair,
-    roughness: 0.76,
-    metalness: 0.06
+    roughness: 0.86,
+    metalness: 0.04
+  });
+  const beardMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(look.hair).lerp(new THREE.Color(look.skin), 0.22),
+    roughness: 0.92,
+    metalness: 0.02
+  });
+  const lipMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(look.skin).lerp(new THREE.Color(0x8e4c44), 0.42),
+    roughness: 0.58,
+    metalness: 0.0
   });
   const eyeMat = new THREE.MeshPhysicalMaterial({
     map: cm.eyeMap,
     roughness: 0.08,
     metalness: 0.0,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05
+    clearcoatRoughness: 0.04
   });
 
   // Standing height ~1.78m — hips at y = 0.94
@@ -256,13 +300,13 @@ export function createCharacterRig(
   hips.add(pelvis);
 
   // Leather utility belt + buckle + strapped flat hip pouches
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.172, 0.065, 16), leatherMat);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.168, 0.062, 18), leatherMat);
   belt.position.y = 0.05;
   hips.add(belt);
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.052, 0.04), plateMat);
-  buckle.position.set(0, 0.05, -0.16);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.05, 0.036), plateMat);
+  buckle.position.set(0, 0.05, -0.156);
   hips.add(buckle);
-  [-0.175, 0.175].forEach((px) => {
+  [-0.172, 0.172].forEach((px) => {
     const pouch = new THREE.Mesh(geo.pouch, leatherMat);
     pouch.position.set(px, 0.02, -0.02);
     hips.add(pouch);
@@ -285,7 +329,7 @@ export function createCharacterRig(
     }
 
     const knee = new THREE.Mesh(geo.knee, plateMat);
-    knee.position.set(0, -0.45, -0.068);
+    knee.position.set(0, -0.45, -0.066);
     legPivot.add(knee);
 
     const shin = new THREE.Mesh(geo.shin, suitMat);
@@ -311,132 +355,229 @@ export function createCharacterRig(
 
   const waist = new THREE.Mesh(geo.waist, suitMat);
   waist.position.y = 0.1;
-  waist.scale.set(look.shoulderScale, 1, 0.78);
+  waist.scale.set(look.shoulderScale, 1, 0.72);
   spine.add(waist);
 
   const chest = new THREE.Mesh(geo.chest, suitMat);
   chest.position.y = 0.31;
-  chest.scale.set(look.shoulderScale, 1, 0.76);
+  chest.scale.set(look.shoulderScale, 1, 0.67);
   chest.castShadow = true;
   spine.add(chest);
 
-  // Ballistic ceramic chest vest + front trim + mag pouches
-  const vest = new THREE.Mesh(geo.vest, plateMat);
-  vest.position.set(0, 0.32, -0.01);
-  vest.scale.set(look.shoulderScale * 0.96, 1, 0.92);
-  vest.castShadow = true;
-  spine.add(vest);
+  // Tailored jacket collar rim so neck emerges naturally
+  const collar = new THREE.Mesh(geo.collar, suitMat);
+  collar.position.set(0, 0.485, 0);
+  spine.add(collar);
 
-  const chestTrim = new THREE.Mesh(new THREE.BoxGeometry(0.32 * look.shoulderScale, 0.042, 0.04), trimMat);
-  chestTrim.position.set(0, 0.39, -0.125);
+  // Sculpted beveled SAPI plate carrier (front & back + shoulder harness straps — zero z-fighting!)
+  const frontPlate = new THREE.Mesh(geo.plateFront, plateMat);
+  frontPlate.position.set(0, 0.31, -0.142);
+  frontPlate.scale.set(look.shoulderScale * 0.96, 0.98, 1);
+  frontPlate.castShadow = true;
+  spine.add(frontPlate);
+
+  const backPlate = new THREE.Mesh(geo.plateFront, plateMat);
+  backPlate.position.set(0, 0.31, 0.132);
+  backPlate.scale.set(look.shoulderScale * 0.92, 0.98, 1);
+  spine.add(backPlate);
+
+  [-0.095 * look.shoulderScale, 0.095 * look.shoulderScale].forEach((sx) => {
+    const strap = new THREE.Mesh(geo.strap, leatherMat);
+    strap.position.set(sx, 0.468, -0.005);
+    spine.add(strap);
+  });
+
+  // Side cummerbund connecting front and back plates
+  const cummerbund = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32 * look.shoulderScale, 0.11, 0.25),
+    suitMat
+  );
+  cummerbund.position.set(0, 0.23, -0.004);
+  spine.add(cummerbund);
+
+  // Crisp matte tactical accent bar + chevron badge cleanly proud of front plate
+  const chestTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24 * look.shoulderScale, 0.022, 0.012),
+    trimMat
+  );
+  chestTrim.position.set(0, 0.382, -0.168);
   spine.add(chestTrim);
 
-  [-0.1, 0, 0.1].forEach((mx) => {
+  [-0.088, 0, 0.088].forEach((mx) => {
     const mp = new THREE.Mesh(geo.pouch, leatherMat);
-    mp.scale.set(0.85, 0.9, 0.6);
-    mp.position.set(mx, 0.23, -0.128);
+    mp.scale.set(0.86, 0.88, 0.62);
+    mp.position.set(mx, 0.23, -0.172);
     spine.add(mp);
   });
 
   // Back tactical carrier pack
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.12), leatherMat);
-  pack.position.set(0, 0.31, 0.145);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.24, 0.095), leatherMat);
+  pack.position.set(0, 0.305, 0.185);
   spine.add(pack);
 
-  // Collar / scarf / comms headset
+  // Scarf / comms headset resting naturally on collar
   if (look.hasScarf) {
-    const scarf = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.135, 0.12, 16), suitMat);
-    scarf.position.y = 0.49;
+    const scarf = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.132, 0.11, 18), suitMat);
+    scarf.position.y = 0.50;
     spine.add(scarf);
-    const piping = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.01, 8, 18), trimMat);
+    const piping = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.008, 8, 20), trimMat);
     piping.rotation.x = Math.PI * 0.5;
-    piping.position.y = 0.54;
+    piping.position.y = 0.548;
     spine.add(piping);
   }
   if (look.hasHeadset) {
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.014, 8, 16, Math.PI), plateMat);
-    arc.rotation.x = Math.PI * 0.4;
-    arc.position.set(0, 0.48, -0.02);
-    spine.add(arc);
+    const neckBand = new THREE.Mesh(
+      new THREE.TorusGeometry(0.098, 0.011, 8, 18, Math.PI * 1.15),
+      leatherMat
+    );
+    neckBand.rotation.x = Math.PI * 0.42;
+    neckBand.rotation.z = -0.22;
+    neckBand.position.set(0, 0.515, 0.012);
+    spine.add(neckBand);
+    [-0.086, 0.086].forEach((hx) => {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.024, 14), plateMat);
+      cup.rotation.z = Math.PI * 0.5;
+      cup.position.set(hx, 0.525, -0.048);
+      spine.add(cup);
+    });
   }
 
-  // Head pivot (real human face + recessed eyes + agent hair/hood)
+  // Head pivot (sculpted human face, eyelids, brows, nose, lips & agent hair/hood)
   const head = new THREE.Group();
   head.position.set(0, 0.5, 0);
   spine.add(head);
 
   const neck = new THREE.Mesh(geo.neck, skinMat);
-  neck.position.y = 0.04;
+  neck.position.y = 0.05;
   head.add(neck);
 
   const headMesh = new THREE.Mesh(geo.head, skinMat);
-  headMesh.position.set(0, 0.17, 0);
-  headMesh.scale.set(0.92, 1.08, 0.98);
+  headMesh.position.set(0, 0.165, 0);
+  headMesh.scale.set(0.9, 1.07, 0.96);
   headMesh.castShadow = true;
   head.add(headMesh);
 
-  // Sculpted nose bridge + ears
-  const nose = new THREE.Mesh(geo.nose, skinMat);
-  nose.rotation.x = -Math.PI * 0.38;
-  nose.position.set(0, 0.155, -0.12);
-  head.add(nose);
-  [-0.112, 0.112].forEach((ex) => {
+  // Sculpted nose bridge + rounded tip + ears
+  const noseBridge = new THREE.Mesh(geo.noseBridge, skinMat);
+  noseBridge.rotation.x = -0.24;
+  noseBridge.position.set(0, 0.156, -0.116);
+  head.add(noseBridge);
+  const noseTip = new THREE.Mesh(geo.noseTip, skinMat);
+  noseTip.position.set(0, 0.141, -0.126);
+  head.add(noseTip);
+  [-0.109, 0.109].forEach((ex) => {
     const ear = new THREE.Mesh(geo.ear, skinMat);
-    ear.position.set(ex, 0.165, 0.01);
+    ear.position.set(ex, 0.166, 0.008);
+    ear.scale.set(0.75, 1.15, 0.95);
     head.add(ear);
   });
 
-  // Procedural realistic eyes (clearcoat cornea + iris/limbal ring oriented forward -Z!)
-  [-0.044, 0.044].forEach((ex) => {
+  // Realistic recessed eyes + upper eyelids + arched tactical brows (oriented forward -Z!)
+  [-0.039, 0.039].forEach((ex) => {
     const eye = new THREE.Mesh(geo.eye, eyeMat);
-    eye.position.set(ex, 0.185, -0.102);
+    eye.position.set(ex, 0.178, -0.098);
     eye.rotation.y = Math.PI * 0.5;
     head.add(eye);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.01, 0.014), hairMat);
-    brow.position.set(ex, 0.214, -0.106);
+    const lid = new THREE.Mesh(geo.eyelid, skinMat);
+    lid.position.set(ex, 0.179, -0.097);
+    lid.rotation.x = -0.08;
+    head.add(lid);
+    const brow = new THREE.Mesh(geo.brow, hairMat);
+    brow.position.set(ex, 0.207, -0.104);
+    brow.rotation.z = ex > 0 ? 0.11 : -0.11;
     head.add(brow);
   });
 
-  // Distinct hair / beard / hood per agent (matching the 4 generated concept renders!)
+  // Subtle closed lips seated cleanly outside cheek curvature
+  const lips = new THREE.Mesh(geo.lips, lipMat);
+  lips.position.set(0, 0.112, -0.112);
+  head.add(lips);
+
+  // Distinct hair / beard / hood per agent (matching the 4 concept renders, full forehead exposed!)
   if (look.hasHood) {
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.65), suitMat);
-    hood.rotation.x = -0.35;
-    hood.position.set(0, 0.185, 0.02);
+    const hood = new THREE.Mesh(
+      new THREE.SphereGeometry(0.158, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      suitMat
+    );
+    hood.rotation.x = 0.52;
+    hood.position.set(0, 0.18, 0.034);
     head.add(hood);
   } else {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.132, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
-    cap.scale.set(0.96, 1.05, 1.02);
-    cap.position.set(0, 0.185, 0.01);
+    // Raised crown hair tilted backward so forehead & eyebrows stay completely exposed
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.128, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.44),
+      hairMat
+    );
+    cap.scale.set(0.94, 1.02, 1.01);
+    cap.rotation.x = 0.36;
+    cap.position.set(0, 0.184, 0.008);
     head.add(cap);
+
+    // Back/nape skull coverage (rear hemisphere only so face stays completely clear)
+    const nape = new THREE.Mesh(
+      new THREE.SphereGeometry(
+        0.128,
+        18,
+        12,
+        Math.PI * 0.08,
+        Math.PI * 0.84,
+        Math.PI * 0.25,
+        Math.PI * 0.48
+      ),
+      hairMat
+    );
+    nape.scale.set(0.92, 1.02, 0.98);
+    nape.rotation.x = 0.14;
+    nape.position.set(0, 0.168, 0.012);
+    head.add(nape);
+
     if (agentId === 'kestrel') {
-      // Sharp asymmetric swept bob lock
-      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.13, 0.09), hairMat);
-      lock.position.set(-0.085, 0.18, -0.04);
-      lock.rotation.z = 0.28;
-      head.add(lock);
+      // Swept asymmetric bob strands framing cheekbones outside the eyes
+      const leftLock = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.105, 6, 8), hairMat);
+      leftLock.position.set(-0.095, 0.172, -0.025);
+      leftLock.rotation.set(0.18, 0, 0.22);
+      const rightLock = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.092, 6, 8), hairMat);
+      rightLock.position.set(0.098, 0.182, -0.015);
+      rightLock.rotation.set(0.15, 0, -0.2);
+      head.add(leftLock, rightLock);
     }
     if (look.hasBraid) {
-      const braid = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.28, 6, 10), hairMat);
-      braid.position.set(0.09, 0.03, 0.06);
-      braid.rotation.set(0.35, 0, 0.2);
+      const braid = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.29, 6, 10), hairMat);
+      braid.position.set(0.088, 0.03, 0.068);
+      braid.rotation.set(0.35, 0, 0.18);
       head.add(braid);
     }
   }
   if (look.hasBeard) {
-    const beard = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.064, 0.075, 12), hairMat);
-    beard.position.set(0, 0.098, -0.045);
-    head.add(beard);
+    // Closely trimmed jawline stubble shell seated 3mm outside headMesh (mouth remains visible!)
+    const jawBeard = new THREE.Mesh(
+      new THREE.SphereGeometry(0.127, 22, 12, 0, Math.PI * 2, Math.PI * 0.65, Math.PI * 0.35),
+      beardMat
+    );
+    jawBeard.scale.set(0.91, 1.08, 0.97);
+    jawBeard.rotation.x = 0.06;
+    jawBeard.position.set(0, 0.161, -0.003);
+    head.add(jawBeard);
+    const stache = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.0065, 0.014), beardMat);
+    stache.position.set(0, 0.123, -0.111);
+    head.add(stache);
   }
 
   // Arms (shoulder -> upperArm -> foreArm -> gloved hand) cleared cleanly away from hips!
   const buildArm = (side: number) => {
     const armPivot = new THREE.Group();
-    armPivot.position.set(side * (0.215 * look.shoulderScale + 0.025), 0.425, 0);
+    armPivot.position.set(side * (0.205 * look.shoulderScale + 0.024), 0.422, 0);
 
-    const pld = new THREE.Mesh(geo.pauldron, trimMat);
-    pld.position.set(side * 0.02, 0.02, 0);
-    pld.rotation.z = -side * 0.32;
+    // Sleek matte tactical shoulder guard with thin accent stripe
+    const pld = new THREE.Mesh(geo.pauldron, plateMat);
+    pld.scale.set(0.76, 0.64, 1.08);
+    pld.position.set(side * 0.016, 0.02, 0);
+    pld.rotation.z = -side * 0.36;
     armPivot.add(pld);
+    const pStripe = new THREE.Mesh(geo.pauldronStripe, trimMat);
+    pStripe.position.set(side * 0.036, 0.052, 0);
+    pStripe.rotation.z = -side * 0.52;
+    armPivot.add(pStripe);
 
     const upper = new THREE.Mesh(geo.upperArm, suitMat);
     upper.position.set(0, -0.15, 0);

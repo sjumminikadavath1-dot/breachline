@@ -785,7 +785,7 @@ body {
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 50;
   background: rgba(9, 14, 19, 0.82);
   backdrop-filter: blur(8px);
   display: flex;
@@ -820,7 +820,7 @@ body {
   margin: 0 auto;
   padding: max(20px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
   display: grid;
-  grid-template-columns: 1.05fr 1fr;
+  grid-template-columns: 0.92fr 1.15fr;
   gap: 24px;
   align-items: center;
 }
@@ -965,20 +965,24 @@ body {
 }
 .ag-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
+  gap: 2px 6px;
 }
 .ag-name {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
+  line-height: 1.05;
 }
 .ag-role {
   font-size: 10px;
-  letter-spacing: 1.5px;
+  letter-spacing: 1px;
   text-transform: uppercase;
   font-weight: 700;
+  white-space: nowrap;
 }
 .ag-tag {
   font-size: 11px;
