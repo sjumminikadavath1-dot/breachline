@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env*
+.DS_Store
+*.log
+upload/
+
+# VM home dotfiles/directories (never commit)
+.android/
+.bash_logout
+.bashrc
+.cache/
+.config/
+.gemini/
+.gitconfig
+.gradle/
+.local/
+.npm/
+.profile

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0F171E" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BREACHLINE" />
+    <meta
+      name="description"
+      content="Play BREACHLINE — a fast, stylized 3D 5v5 tactical shooter made for phones with Spike plant/defuse, agent abilities, buy economy, and touch controls."
+    />
+    <title>BREACHLINE — Tactical 5v5 Mobile FPS</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="game-canvas"></div>
+
+    <!-- Screen effects -->
+    <div id="fx-damage" class="fx-layer"></div>
+    <div id="fx-heal" class="fx-layer"></div>
+    <div id="fx-slow" class="fx-layer"></div>
+    <div id="fx-flash" class="fx-layer"></div>
+    <div id="damage-arc" class="hidden"></div>
+    <div id="sniper-scope" class="hidden">
+      <div class="scope-ring">
+        <div class="scope-h"></div>
+        <div class="scope-v"></div>
+        <div class="scope-dot"></div>
+      </div>
+    </div>
+
+    <!-- Touch look/move zones -->
+    <div id="touch-layer" class="hidden">
+      <div id="move-zone">
+        <div id="joy-base" class="hidden">
+          <div id="joy-knob"></div>
+        </div>
+        <span class="zone-hint">MOVE</span>
+      </div>
+      <div id="look-zone"></div>
+    </div>
+
+    <!-- Dynamic tactical crosshair -->
+    <div id="crosshair" class="hidden">
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+      <div class="ch-dot"></div>
+      <div id="hit-x" class="hit-x hidden"></div>
+    </div>
+
+    <!-- Main In-Game HUD -->
+    <div id="hud" class="hidden">
+      <!-- Top Score & Timer -->
+      <div class="hud-top-center">
+        <div class="score-box atk">
+          <span class="score-lbl" id="lbl-left">ATK</span>
+          <span class="score-num" id="score-atk">0</span>
+        </div>
+        <div class="clock-box" id="clock-box">
+          <div class="clock-phase" id="hud-phase">BUY</div>
+          <div class="clock-time" id="hud-timer">12</div>
+        </div>
+        <div class="score-box def">
+          <span class="score-num" id="score-def">0</span>
+          <span class="score-lbl" id="lbl-right">DEF</span>
+        </div>
+      </div>
+
+      <!-- Top Left Minimap + Buy trigger -->
+      <div class="hud-top-left">
+        <canvas id="minimap" width="136" height="128"></canvas>
+        <div class="buy-bar-mini">
+          <button id="btn-buy" class="mini-pill hidden">BUY · <span id="mini-creds">¤800</span></button>
+          <button id="btn-ready" class="mini-pill accent hidden">READY</button>
+        </div>
+      </div>
+
+      <!-- Top Right Utility & Killfeed -->
+      <div class="hud-top-right">
+        <div class="hud-util-row">
+          <button id="btn-score" class="icon-btn" title="Scoreboard" aria-label="Scoreboard">TAB</button>
+          <button id="btn-mute" class="icon-btn" title="Toggle Sound" aria-label="Mute">SFX</button>
+          <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings">SET</button>
+          <button id="btn-fullscreen" class="icon-btn" title="Fullscreen" aria-label="Fullscreen">FS</button>
+          <button id="btn-menu" class="icon-btn" title="Menu" aria-label="Exit to Menu">EXIT</button>
+        </div>
+        <div id="kill-feed"></div>
+      </div>
+
+      <!-- Center Tactical Banner -->
+      <div id="center-banner" class="hidden">
+        <div id="banner-title"></div>
+        <div id="banner-sub"></div>
+      </div>
+
+      <!-- Spectator strip -->
+      <div id="spectate-bar" class="hidden">SPECTATING · <span id="spectate-name">ALLY</span></div>
+
+      <!-- Progress bar for Plant / Defuse / Reload -->
+      <div id="action-progress" class="hidden">
+        <div class="ap-label" id="ap-label">PLANTING SPIKE</div>
+        <div class="ap-track"><div class="ap-fill" id="ap-fill"></div></div>
+      </div>
+
+      <!-- Spike Plant / Defuse Hold Button -->
+      <button id="btn-spike-action" class="hidden">
+        <span id="spike-action-txt">HOLD TO PLANT</span>
+      </button>
+
+      <!-- Desktop Pointer Lock hint -->
+      <div id="lock-hint" class="hidden">TAP SCREEN TO AIM · B BUY · WASD MOVE · R RELOAD</div>
+
+      <!-- Bottom Status & Weapon Bar -->
+      <div class="hud-bottom-bar">
+        <div class="status-cluster">
+          <div class="shield-badge">
+            <span class="shield-icon">SH</span>
+            <span id="hud-shield">0</span>
+          </div>
+          <div class="hp-readout">
+            <span id="hud-hp">100</span>
+            <div class="hp-bar-track"><div id="hud-hp-fill"></div></div>
+          </div>
+          <div id="spike-carry-badge" class="hidden">SPIKE</div>
+        </div>
+
+        <div class="abilities-bar">
+          <button class="ab-btn" data-ab="C" id="ab-C">
+            <span class="ab-key">C</span>
+            <span class="ab-name">UPDRAFT</span>
+            <span class="ab-charges" id="ab-C-cnt">2</span>
+          </button>
+          <button class="ab-btn" data-ab="Q" id="ab-Q">
+            <span class="ab-key">Q</span>
+            <span class="ab-name">DASH</span>
+            <span class="ab-charges" id="ab-Q-cnt">1</span>
+          </button>
+          <button class="ab-btn" data-ab="E" id="ab-E">
+            <span class="ab-key">E</span>
+            <span class="ab-name">SMOKE</span>
+            <span class="ab-charges" id="ab-E-cnt">2</span>
+          </button>
+          <button class="ab-btn ab-ult" data-ab="X" id="ab-X">
+            <span class="ab-key">X</span>
+            <span class="ab-name">ULT</span>
+            <span class="ab-charges" id="ab-X-cnt">0/5</span>
+          </button>
+        </div>
+
+        <div class="weapon-cluster">
+          <div class="ammo-wrap">
+            <span id="hud-ammo">12</span><span class="ammo-sep">/</span><span id="hud-res">36</span>
+          </div>
+          <div class="weapon-name-lbl" id="hud-weapon">PULSE-9</div>
+          <div class="slot-pills">
+            <button class="slot-pill" id="slot-primary" data-slot="primary">1</button>
+            <button class="slot-pill active" id="slot-sidearm" data-slot="sidearm">2</button>
+            <button class="slot-pill" id="slot-melee" data-slot="melee">3</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Ergonomic Right-Thumb Controls -->
+      <div id="mobile-actions" class="hidden">
+        <button id="btn-ads" class="act-btn act-sm">ADS</button>
+        <button id="btn-reload" class="act-btn act-sm">R</button>
+        <button id="btn-crouch" class="act-btn act-sm">CR</button>
+        <button id="btn-jump" class="act-btn act-sm">JMP</button>
+        <button id="btn-fire" class="act-btn act-fire">FIRE</button>
+      </div>
+    </div>
+
+    <!-- Buy Menu Overlay -->
+    <div id="buy-overlay" class="overlay hidden"></div>
+
+    <!-- Scoreboard Overlay -->
+    <div id="scoreboard-overlay" class="overlay hidden"></div>
+
+    <!-- Settings Drawer -->
+    <div id="settings-overlay" class="overlay hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow">CONTROLS &amp; DISPLAY</div>
+            <h2>SETTINGS</h2>
+          </div>
+          <button class="btn-primary-sm" id="btn-close-settings">DONE</button>
+        </div>
+        <div class="settings-grid">
+          <label class="set-row">
+            <span>AIM SENSITIVITY (<strong id="val-sens">1.0</strong>)</span>
+            <input type="range" id="inp-sens" min="0.35" max="2.4" step="0.05" value="1.0" />
+          </label>
+          <label class="set-row toggle-row">
+            <span>AUTO-FIRE ON TARGET</span>
+            <input type="checkbox" id="inp-autofire" checked />
+          </label>
+          <label class="set-row toggle-row">
+            <span>GYRO AIM (PHONE)</span>
+            <input type="checkbox" id="inp-gyro" />
+          </label>
+          <label class="set-row toggle-row">
+            <span>HIGH GRAPHICS &amp; SHADOWS</span>
+            <input type="checkbox" id="inp-quality" checked />
+          </label>
+          <label class="set-row">
+            <span>CROSSHAIR COLOR</span>
+            <div class="swatch-row">
+              <button class="swatch" data-color="#22E6C3" style="background:#22E6C3"></button>
+              <button class="swatch" data-color="#ECE8E1" style="background:#ECE8E1"></button>
+              <button class="swatch" data-color="#FF4655" style="background:#FF4655"></button>
+              <button class="swatch" data-color="#FFB830" style="background:#FFB830"></button>
+              <button class="swatch" data-color="#39FF14" style="background:#39FF14"></button>
+            </div>
+          </label>
+          <label class="set-row">
+            <span>CROSSHAIR SIZE (<strong id="val-ch">7</strong>)</span>
+            <input type="range" id="inp-ch" min="3" max="14" step="1" value="7" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Home / Agent Select Overlay -->
+    <div id="menu-overlay">
+      <div class="menu-bg"></div>
+      <div class="menu-scrim"></div>
+      <div class="menu-content">
+        <div class="menu-brand-col">
+          <div class="brand-lockup">
+            <img src="/icon-192.png" alt="BREACHLINE emblem" class="brand-icon" />
+            <div>
+              <div class="brand-kicker">SOLARIS · 5V5 TACTICAL</div>
+              <h1>BREACHLINE</h1>
+            </div>
+          </div>
+
+          <div class="menu-selectors">
+            <div class="seg-group" id="mode-group">
+              <button class="seg-btn active" data-mode="tactical">5v5 SPIKE</button>
+              <button class="seg-btn" data-mode="deathmatch">DEATHMATCH</button>
+            </div>
+            <div class="seg-row">
+              <div class="seg-group" id="diff-group">
+                <button class="seg-btn" data-diff="rookie">ROOKIE</button>
+                <button class="seg-btn active" data-diff="tactical">TACTICAL</button>
+                <button class="seg-btn" data-diff="radiant">APEX</button>
+              </div>
+              <div class="seg-group" id="ft-group">
+                <button class="seg-btn active" data-ft="5">FT5</button>
+                <button class="seg-btn" data-ft="7">FT7</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="menu-cta-row">
+            <button id="btn-play" class="btn-play">PLAY MATCH</button>
+            <button id="btn-menu-settings" class="btn-ghost">SETTINGS</button>
+            <button id="btn-menu-fs" class="btn-ghost">FULLSCREEN</button>
+          </div>
+          <div class="menu-footnote">
+            Touch joystick + drag-to-aim + Auto-Fire built for phones · Keyboard &amp; Mouse ready on desktop
+          </div>
+          <a id="sponsor-badge" class="sponsor-badge hidden" target="_blank" rel="noopener noreferrer">
+            <img id="sponsor-logo" class="sponsor-logo hidden" alt="" />
+            <div>
+              <div id="sponsor-label" class="sponsor-label"></div>
+              <div id="sponsor-name" class="sponsor-name"></div>
+            </div>
+          </a>
+        </div>
+
+        <div class="menu-agents-col">
+          <div class="agents-header">SELECT AGENT</div>
+          <div id="agent-grid" class="agent-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Match Over Overlay -->
+    <div id="matchover-overlay" class="overlay hidden">
+      <div class="modal-card mo-card">
+        <div class="eyebrow" id="mo-sub">FINAL SCORE</div>
+        <h2 id="mo-title">VICTORY</h2>
+        <div class="mo-stats">
+          <div><span id="mo-kills">0</span><small>KILLS</small></div>
+          <div><span id="mo-deaths">0</span><small>DEATHS</small></div>
+          <div><span id="mo-hs">0%</span><small>HEADSHOT</small></div>
+        </div>
+        <div class="menu-cta-row">
+          <button id="btn-rematch" class="btn-play">PLAY AGAIN</button>
+          <button id="btn-home" class="btn-ghost">HOME</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rotate Phone Prompt (non-blocking) -->
+    <div id="rotate-prompt" class="hidden">
+      <div class="rotate-card">
+        <div class="rotate-glyph">⟲</div>
+        <h3>ROTATE FOR LANDSCAPE</h3>
+        <p>Turn your phone sideways for full tactical touch controls and wide sightlines.</p>
+        <button id="btn-dismiss-rotate" class="btn-primary-sm">PLAY ANYWAY</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

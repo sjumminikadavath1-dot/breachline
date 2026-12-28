@@ -1,0 +1,21 @@
+{
+  "name": "breachline",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BREACHLINE — Mobile-first 3D 5v5 tactical shooter PWA",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}
