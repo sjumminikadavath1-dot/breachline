@@ -1,19 +1,39 @@
 import type { WeaponId } from './types';
 
+/** Spatial playback parameters modeled on UE5.8 Sound Attenuation + Occlusion + Concurrency. */
+export interface SpatialSoundOpts {
+  pan?: number; // -1 left .. +1 right
+  distance?: number; // meters
+  maxDistance?: number;
+  occluded?: boolean; // muffled behind sandstone walls
+  priority?: number; // higher survives voice culling (player=10, nearby bot=5, distant=1)
+}
+
 /**
- * Cinematic multi-layer Web Audio FPS foley synthesizer with procedural
- * Mediterranean courtyard convolution reverb, bolt-cycle clicks, bouncing brass
- * shell casings, 4-stage reload foley, and crisp escalating elimination chimes.
+ * Cinematic multi-layer Web Audio FPS foley engine upgraded with UE5.8 audio patterns:
+ * - Voice concurrency limiting (stops gunfire voice stacking / clipping)
+ * - 3D stereo panning & inverse-distance attenuation
+ * - Wall-occlusion low-pass muffling
+ * - Subtle randomized pitch/timbre modulation per shot & footstep
+ * - Ambient courtyard wind submix ducking on explosions / Spike blasts
+ * - Stone-courtyard convolution reverb + optional Higgsfield .mp3/.wav override hook
  */
 export class TacticalAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private masterGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
   private reverbSend: GainNode | null = null;
   private windStarted = false;
   private externalBuffers = new Map<string, AudioBuffer>();
   private muted = false;
+
+  // Concurrency buckets (UE5 USoundConcurrency style)
+  private activeShotVoices = 0;
+  private activeStepVoices = 0;
+  private readonly MAX_SHOT_VOICES = 5;
+  private readonly MAX_STEP_VOICES = 2;
 
   /** Optional hook: drop exported Higgsfield SFX .mp3/.wav clips in /sfx/ to override synth cues. */
   async loadExternalSfx(key: string, url: string) {
@@ -29,16 +49,17 @@ export class TacticalAudio {
     }
   }
 
-  private playExternal(key: string, volume = 1): boolean {
+  private playExternal(key: string, volume = 1, spatial?: SpatialSoundOpts): boolean {
     const ctx = this.ready();
     const buf = this.externalBuffers.get(key);
     if (!ctx || !buf || !this.masterGain) return false;
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.playbackRate.value = 0.97 + Math.random() * 0.06;
     const g = ctx.createGain();
     g.gain.value = volume;
     src.connect(g);
-    this.route(g, 0.25);
+    this.route(g, 0.25, spatial);
     src.start();
     return true;
   }
@@ -86,13 +107,22 @@ export class TacticalAudio {
     filter.frequency.value = 340;
     filter.Q.value = 0.7;
 
-    const g = this.ctx.createGain();
-    g.gain.value = 0.032;
+    this.windGain = this.ctx.createGain();
+    this.windGain.gain.value = 0.03;
 
     src.connect(filter);
-    filter.connect(g);
-    g.connect(this.masterGain);
+    filter.connect(this.windGain);
+    this.windGain.connect(this.masterGain);
     src.start();
+  }
+
+  /** Submix ducking (briefly lowers ambient wind bed during loud blasts). */
+  private duckAmbience(amount = 0.008, recoverSec = 0.9) {
+    if (!this.ctx || !this.windGain) return;
+    const t = this.ctx.currentTime;
+    this.windGain.gain.cancelScheduledValues(t);
+    this.windGain.gain.setTargetAtTime(amount, t, 0.02);
+    this.windGain.gain.setTargetAtTime(0.03, t + 0.12, recoverSec * 0.35);
   }
 
   setMuted(muted: boolean) {
@@ -111,7 +141,7 @@ export class TacticalAudio {
     this.noiseBuffer = buf;
   }
 
-  /** Build a realistic sunlit stone courtyard impulse response for gun echoes & footsteps. */
+  /** Sunlit stone courtyard impulse response with early slapbacks. */
   private buildCourtyardReverb() {
     if (!this.ctx || !this.masterGain) return;
     const sr = this.ctx.sampleRate;
@@ -123,7 +153,6 @@ export class TacticalAudio {
       for (let i = 0; i < len; i++) {
         const t = i / len;
         const decay = Math.pow(1 - t, 3.2);
-        // Discrete sandstone early wall slapbacks + diffuse tail
         const early =
           i === Math.floor(sr * 0.042) || i === Math.floor(sr * 0.088) || i === Math.floor(sr * 0.145)
             ? 0.55
@@ -144,13 +173,33 @@ export class TacticalAudio {
     return this.ctx;
   }
 
-  private route(node: AudioNode, sendReverb = 0.25) {
-    if (!this.masterGain) return;
-    node.connect(this.masterGain);
-    if (this.reverbNode && sendReverb > 0 && this.ctx) {
+  /** Route voice through optional wall-occlusion LPF, stereo panner, and courtyard reverb send. */
+  private route(node: AudioNode, sendReverb = 0.25, spatial?: SpatialSoundOpts) {
+    if (!this.masterGain || !this.ctx) return;
+    let out: AudioNode = node;
+
+    if (spatial?.occluded) {
+      const occFilter = this.ctx.createBiquadFilter();
+      occFilter.type = 'lowpass';
+      occFilter.frequency.value = 980;
+      occFilter.Q.value = 0.8;
+      out.connect(occFilter);
+      out = occFilter;
+    }
+
+    if (spatial && typeof spatial.pan === 'number' && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, spatial.pan));
+      out.connect(panner);
+      out = panner;
+    }
+
+    out.connect(this.masterGain);
+    if (this.reverbNode && sendReverb > 0) {
+      const distBoost = spatial?.distance ? Math.min(0.42, spatial.distance / 55) : 0;
       const g = this.ctx.createGain();
-      g.gain.value = sendReverb;
-      node.connect(g);
+      g.gain.value = sendReverb + distBoost;
+      out.connect(g);
       g.connect(this.reverbNode);
     }
   }
@@ -162,7 +211,8 @@ export class TacticalAudio {
     gainPeak: number,
     type: BiquadFilterType = 'bandpass',
     delay = 0,
-    reverbAmt = 0.28
+    reverbAmt = 0.28,
+    spatial?: SpatialSoundOpts
   ) {
     const ctx = this.ready();
     if (!ctx || !this.noiseBuffer) return;
@@ -172,7 +222,8 @@ export class TacticalAudio {
 
     const filter = ctx.createBiquadFilter();
     filter.type = type;
-    filter.frequency.setValueAtTime(freq, t);
+    const jitter = 0.96 + Math.random() * 0.08;
+    filter.frequency.setValueAtTime(freq * jitter, t);
     filter.Q.setValueAtTime(q, t);
 
     const g = ctx.createGain();
@@ -182,7 +233,7 @@ export class TacticalAudio {
 
     src.connect(filter);
     filter.connect(g);
-    this.route(g, reverbAmt);
+    this.route(g, reverbAmt, spatial);
     src.start(t);
     src.stop(t + dur + 0.03);
   }
@@ -194,15 +245,17 @@ export class TacticalAudio {
     gainPeak: number,
     wave: OscillatorType = 'triangle',
     delay = 0,
-    reverbAmt = 0.1
+    reverbAmt = 0.1,
+    spatial?: SpatialSoundOpts
   ) {
     const ctx = this.ready();
     if (!ctx) return;
     const t = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     osc.type = wave;
-    osc.frequency.setValueAtTime(freqStart, t);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t + dur);
+    const jitter = 0.97 + Math.random() * 0.06;
+    osc.frequency.setValueAtTime(freqStart * jitter, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd * jitter), t + dur);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
@@ -210,84 +263,92 @@ export class TacticalAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     osc.connect(g);
-    this.route(g, reverbAmt);
+    this.route(g, reverbAmt, spatial);
     osc.start(t);
     osc.stop(t + dur + 0.03);
   }
 
-  /** Metallic brass shell casing bouncing twice onto sandstone floor! */
   private playShellDrop(delay: number, v: number) {
     const base = 4200 + Math.random() * 900;
-    this.tone(base, base * 0.96, 0.035, 0.024 * v, 'sine', delay, 0.18);
-    this.tone(base * 1.07, base * 1.02, 0.028, 0.015 * v, 'triangle', delay + 0.11 + Math.random() * 0.04, 0.18);
+    this.tone(base, base * 0.96, 0.035, 0.024 * v, 'sine', delay, 0.18, { pan: 0.35 });
+    this.tone(base * 1.07, base * 1.02, 0.028, 0.015 * v, 'triangle', delay + 0.11 + Math.random() * 0.04, 0.18, { pan: 0.48 });
   }
 
-  playShot(weaponId: WeaponId, volume = 1) {
-    const v = Math.min(1, Math.max(0.08, volume));
-    if (this.playExternal(weaponId, v)) return;
+  playShot(weaponId: WeaponId, volume = 1, spatial?: SpatialSoundOpts) {
+    const priority = spatial?.priority ?? 10;
+    if (priority < 10 && this.activeShotVoices >= this.MAX_SHOT_VOICES) return;
+
+    const maxD = spatial?.maxDistance ?? 44;
+    const distAtt = spatial?.distance !== undefined ? Math.max(0.08, Math.pow(1 - Math.min(1, spatial.distance / maxD), 1.4)) : 1;
+    const v = Math.min(1, Math.max(0.06, volume * distAtt));
+    if (v < 0.07) return;
+
+    this.activeShotVoices++;
+    setTimeout(() => {
+      this.activeShotVoices = Math.max(0, this.activeShotVoices - 1);
+    }, 160);
+
+    if (this.playExternal(weaponId, v, spatial)) return;
     switch (weaponId) {
       case 'blade':
-        this.burstNoise(0.12, 2600, 1.4, 0.16 * v, 'highpass', 0, 0.08);
-        this.tone(320, 110, 0.07, 0.05 * v, 'sine', 0.01, 0);
+        this.burstNoise(0.12, 2600, 1.4, 0.16 * v, 'highpass', 0, 0.08, spatial);
+        this.tone(320, 110, 0.07, 0.05 * v, 'sine', 0.01, 0, spatial);
         return;
       case 'pulse':
-        this.burstNoise(0.09, 2100, 1.1, 0.24 * v, 'bandpass', 0, 0.42);
-        this.tone(240, 58, 0.08, 0.18 * v, 'triangle', 0, 0.12);
-        this.tone(920, 420, 0.026, 0.08 * v, 'square', 0.032, 0); // slide snap
-        if (v > 0.7) this.playShellDrop(0.28 + Math.random() * 0.1, v);
+        this.burstNoise(0.09, 2100, 1.1, 0.24 * v, 'bandpass', 0, 0.42, spatial);
+        this.tone(240, 58, 0.08, 0.18 * v, 'triangle', 0, 0.12, spatial);
+        this.tone(920, 420, 0.026, 0.08 * v, 'square', 0.032, 0, spatial);
+        if (priority >= 10) this.playShellDrop(0.28 + Math.random() * 0.1, v);
         return;
       case 'sting':
-        // Heavy cinematic hand-cannon crack + courtyard slapback
-        this.burstNoise(0.22, 1150, 0.75, 0.42 * v, 'lowpass', 0, 0.72);
-        this.burstNoise(0.06, 3800, 1.1, 0.22 * v, 'highpass', 0, 0.35);
-        this.tone(185, 36, 0.18, 0.34 * v, 'sawtooth', 0, 0.25);
-        this.tone(780, 210, 0.095, 0.11 * v, 'sine', 0.008, 0.2);
+        this.burstNoise(0.22, 1150, 0.75, 0.42 * v, 'lowpass', 0, 0.72, spatial);
+        this.burstNoise(0.06, 3800, 1.1, 0.22 * v, 'highpass', 0, 0.35, spatial);
+        this.tone(185, 36, 0.18, 0.34 * v, 'sawtooth', 0, 0.25, spatial);
+        this.tone(780, 210, 0.095, 0.11 * v, 'sine', 0.008, 0.2, spatial);
         return;
       case 'viper':
-        this.burstNoise(0.055, 2900, 1.3, 0.16 * v, 'bandpass', 0, 0.26);
-        this.tone(195, 72, 0.045, 0.1 * v, 'triangle', 0, 0.08);
-        this.tone(1400, 620, 0.018, 0.045 * v, 'square', 0.026, 0);
-        if (v > 0.7 && Math.random() < 0.38) this.playShellDrop(0.26, v * 0.6);
+        this.burstNoise(0.055, 2900, 1.3, 0.16 * v, 'bandpass', 0, 0.26, spatial);
+        this.tone(195, 72, 0.045, 0.1 * v, 'triangle', 0, 0.08, spatial);
+        this.tone(1400, 620, 0.018, 0.045 * v, 'square', 0.026, 0, spatial);
+        if (priority >= 10 && Math.random() < 0.38) this.playShellDrop(0.26, v * 0.6);
         return;
       case 'shade':
-        // Tactical baffle-suppressed hiss + mechanical bolt carrier clack
-        this.burstNoise(0.072, 3400, 0.95, 0.18 * v, 'bandpass', 0, 0.14);
-        this.tone(165, 58, 0.055, 0.13 * v, 'sine', 0, 0.05);
-        this.tone(1100, 520, 0.024, 0.065 * v, 'triangle', 0.028, 0);
-        if (v > 0.7) this.playShellDrop(0.29 + Math.random() * 0.08, v * 0.75);
+        this.burstNoise(0.072, 3400, 0.95, 0.18 * v, 'bandpass', 0, 0.14, spatial);
+        this.tone(165, 58, 0.055, 0.13 * v, 'sine', 0, 0.05, spatial);
+        this.tone(1100, 520, 0.024, 0.065 * v, 'triangle', 0.028, 0, spatial);
+        if (priority >= 10) this.playShellDrop(0.29 + Math.random() * 0.08, v * 0.75);
         return;
       case 'guardian':
-        this.burstNoise(0.18, 1520, 0.85, 0.34 * v, 'bandpass', 0, 0.62);
-        this.burstNoise(0.045, 4200, 1.4, 0.18 * v, 'highpass', 0, 0.25);
-        this.tone(215, 44, 0.15, 0.28 * v, 'sawtooth', 0, 0.18);
-        this.tone(980, 410, 0.032, 0.08 * v, 'square', 0.04, 0);
-        if (v > 0.7) this.playShellDrop(0.32, v);
+        this.burstNoise(0.18, 1520, 0.85, 0.34 * v, 'bandpass', 0, 0.62, spatial);
+        this.burstNoise(0.045, 4200, 1.4, 0.18 * v, 'highpass', 0, 0.25, spatial);
+        this.tone(215, 44, 0.15, 0.28 * v, 'sawtooth', 0, 0.18, spatial);
+        this.tone(980, 410, 0.032, 0.08 * v, 'square', 0.04, 0, spatial);
+        if (priority >= 10) this.playShellDrop(0.32, v);
         return;
       case 'razor':
-        // Punchy AAA tactical rifle: supersonic whip + chest sub + bolt cycle + stone echo + shell!
-        this.burstNoise(0.135, 1680, 0.78, 0.34 * v, 'bandpass', 0, 0.58);
-        this.burstNoise(0.035, 4600, 1.1, 0.2 * v, 'highpass', 0, 0.25);
-        this.tone(168, 38, 0.115, 0.29 * v, 'sawtooth', 0, 0.15);
-        this.tone(640, 190, 0.042, 0.09 * v, 'square', 0.008, 0);
-        this.tone(1180, 540, 0.022, 0.06 * v, 'triangle', 0.042, 0); // bolt cycle
-        if (v > 0.7) this.playShellDrop(0.28 + Math.random() * 0.1, v * 0.85);
+        this.burstNoise(0.135, 1680, 0.78, 0.34 * v, 'bandpass', 0, 0.58, spatial);
+        this.burstNoise(0.035, 4600, 1.1, 0.2 * v, 'highpass', 0, 0.25, spatial);
+        this.tone(168, 38, 0.115, 0.29 * v, 'sawtooth', 0, 0.15, spatial);
+        this.tone(640, 190, 0.042, 0.09 * v, 'square', 0.008, 0, spatial);
+        this.tone(1180, 540, 0.022, 0.06 * v, 'triangle', 0.042, 0, spatial);
+        if (priority >= 10) this.playShellDrop(0.28 + Math.random() * 0.1, v * 0.85);
         return;
       case 'titan':
-        // Thunderous .50 caliber anti-materiel cannon + canyon tail + bolt action cycle!
-        this.burstNoise(0.46, 860, 0.45, 0.54 * v, 'lowpass', 0, 0.92);
-        this.burstNoise(0.09, 3400, 0.8, 0.3 * v, 'highpass', 0, 0.48);
-        this.tone(142, 24, 0.38, 0.44 * v, 'sawtooth', 0, 0.32);
-        // Mechanical bolt pull & slam
-        this.tone(640, 420, 0.06, 0.09 * v, 'square', 0.42, 0.1);
-        this.tone(420, 880, 0.07, 0.11 * v, 'triangle', 0.58, 0.12);
-        if (v > 0.7) this.playShellDrop(0.72, v * 1.1);
+        this.burstNoise(0.46, 860, 0.45, 0.54 * v, 'lowpass', 0, 0.92, spatial);
+        this.burstNoise(0.09, 3400, 0.8, 0.3 * v, 'highpass', 0, 0.48, spatial);
+        this.tone(142, 24, 0.38, 0.44 * v, 'sawtooth', 0, 0.32, spatial);
+        if (priority >= 10) {
+          this.duckAmbience(0.008, 0.8);
+          this.tone(640, 420, 0.06, 0.09 * v, 'square', 0.42, 0.1);
+          this.tone(420, 880, 0.07, 0.11 * v, 'triangle', 0.58, 0.12);
+          this.playShellDrop(0.72, v * 1.1);
+        }
         return;
     }
   }
 
   playHit(headshot: boolean) {
     if (headshot) {
-      // Iconic ultra-crisp helmet crack + harmonic metallic headshot dink!
       this.tone(2240, 2980, 0.11, 0.26, 'sine', 0, 0.25);
       this.tone(3480, 2920, 0.085, 0.16, 'triangle', 0.008, 0.2);
       this.burstNoise(0.042, 5200, 2.2, 0.19, 'highpass', 0, 0.12);
@@ -302,21 +363,25 @@ export class TacticalAudio {
     const base = notes[Math.min(Math.max(0, streak - 1), notes.length - 1)];
     this.tone(base, base * 1.015, 0.28, 0.18, 'triangle', 0, 0.45);
     this.tone(base * 1.5, base * 1.52, 0.36, 0.13, 'sine', 0.025, 0.48);
-    this.tone(110, 52, 0.18, 0.16, 'sine', 0, 0.22); // low cinematic impact thump
+    this.tone(110, 52, 0.18, 0.16, 'sine', 0, 0.22);
     if (streak >= 3) {
       this.tone(base * 2.0, base * 2.01, 0.48, 0.11, 'sine', 0.06, 0.55);
     }
   }
 
   playReload() {
-    // 4-stage crisp tactical reload foley
-    this.tone(540, 320, 0.045, 0.09, 'square', 0, 0.05); // mag release click
-    this.burstNoise(0.09, 1100, 1.8, 0.08, 'bandpass', 0.14, 0.08); // mag slide out
-    this.tone(240, 110, 0.06, 0.14, 'triangle', 0.48, 0.1); // mag lock thud
-    this.tone(680, 1040, 0.075, 0.12, 'triangle', 0.72, 0.12); // bolt rack clack
+    this.tone(540, 320, 0.045, 0.09, 'square', 0, 0.05);
+    this.burstNoise(0.09, 1100, 1.8, 0.08, 'bandpass', 0.14, 0.08);
+    this.tone(240, 110, 0.06, 0.14, 'triangle', 0.48, 0.1);
+    this.tone(680, 1040, 0.075, 0.12, 'triangle', 0.72, 0.12);
   }
 
   playFootstep(volume = 0.065) {
+    if (this.activeStepVoices >= this.MAX_STEP_VOICES) return;
+    this.activeStepVoices++;
+    setTimeout(() => {
+      this.activeStepVoices = Math.max(0, this.activeStepVoices - 1);
+    }, 90);
     const grit = 520 + Math.random() * 240;
     this.burstNoise(0.05, grit, 1.4, volume, 'lowpass', 0, 0.22);
     this.burstNoise(0.032, 2600 + Math.random() * 600, 1.8, volume * 0.35, 'highpass', 0.012, 0.1);
@@ -353,6 +418,7 @@ export class TacticalAudio {
   }
 
   playSpikeExplode() {
+    this.duckAmbience(0.004, 1.5);
     this.burstNoise(0.82, 210, 0.42, 0.62, 'lowpass', 0, 0.95);
     this.tone(118, 22, 0.78, 0.48, 'sawtooth', 0, 0.55);
   }
@@ -393,10 +459,12 @@ export class TacticalAudio {
         this.tone(1480, 920, 0.34, 0.12, 'sine', 0.18, 0.6);
         break;
       case 'frag':
+        this.duckAmbience(0.005, 1.1);
         this.burstNoise(0.48, 460, 0.45, 0.48, 'lowpass', 0, 0.85);
         this.tone(145, 30, 0.42, 0.36, 'sawtooth', 0, 0.4);
         break;
       case 'ult':
+        this.duckAmbience(0.008, 1.0);
         this.tone(196, 880, 0.52, 0.24, 'sawtooth', 0, 0.65);
         this.tone(440, 1320, 0.58, 0.16, 'sine', 0.08, 0.7);
         break;

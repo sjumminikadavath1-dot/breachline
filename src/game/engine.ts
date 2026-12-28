@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { CameraModifierStack } from './cameraRig';
 import type {
   AbilityDef,
   AbilitySlot,
@@ -57,12 +59,47 @@ const CROUCH_EYE = 1.1;
 const GRAVITY = 26;
 const BASE_FOV = 74;
 
+/** UE5.8-style post-process golden-hour split-tone grading + subtle optical vignette. */
+const GoldenGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uVignette: { value: 0.24 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 col = tex.rgb;
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      // Warm amber highlights & subtle cool slate shadows
+      vec3 shadowTint = vec3(0.95, 0.98, 1.04);
+      vec3 highTint = vec3(1.05, 1.01, 0.95);
+      col *= mix(shadowTint, highTint, smoothstep(0.18, 0.78, luma));
+      // Subtle physical lens edge vignette
+      vec2 centered = vUv - 0.5;
+      float vig = 1.0 - dot(centered, centered) * uVignette * 2.1;
+      col *= clamp(vig, 0.55, 1.0);
+      gl_FragColor = vec4(col, tex.a);
+    }
+  `
+};
+
 export class BreachlineEngine {
   private container: HTMLElement;
   private onHud: (state: HudState) => void;
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private cameraRig = new CameraModifierStack();
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private muzzleLight!: THREE.PointLight;
@@ -224,13 +261,14 @@ export class BreachlineEngine {
     this.resetAmmo();
     this.syncAgentConfig();
 
-    // Photorealistic HDR optical bloom + ACES Filmic output pass (used when quality === 'high')
+    // Photorealistic HDR optical bloom + golden-hour split-tone vignette + ACES Filmic output
     const w = container.clientWidth || window.innerWidth;
     const h = Math.max(1, container.clientHeight || window.innerHeight);
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.25, 0.44, 0.88);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.21, 0.38, 0.94);
     this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new ShaderPass(GoldenGradeShader));
     this.composer.addPass(new OutputPass());
 
     window.addEventListener('resize', this.handleResize);
@@ -840,6 +878,7 @@ export class BreachlineEngine {
 
   private startRound() {
     this.effects.clearRound();
+    this.cameraRig.reset();
     this.phase = 'buy';
     this.timer = ECONOMY.buyDuration;
     this.roundKills = 0;
@@ -900,6 +939,8 @@ export class BreachlineEngine {
       b.defusing = false;
       b.fireCooldown = 0.25;
       b.targetSeen = false;
+      b.lastKnownPos = null;
+      b.lastKnownUntil = 0;
       b.burstCount = 0;
       b.hasSpike = false;
 
@@ -1129,9 +1170,43 @@ export class BreachlineEngine {
     }
   }
 
+  /** UE5.8 GAS-style active gameplay tags derived from current player state. */
+  private getActiveTags(): Set<string> {
+    const tags = new Set<string>();
+    if (!this.alive) tags.add('State.Dead');
+    if (this.buyOpen) tags.add('State.BuyOpen');
+    if (this.dashTimer > 0) tags.add('State.Dashing');
+    if (this.holdingAction && this.canPlant) tags.add('State.Planting');
+    if (this.holdingAction && this.canDefuse) tags.add('State.Defusing');
+    if (this.flashAlpha > 0.35) tags.add('State.Flashed');
+    if (this.reloading) tags.add('State.Reloading');
+    if (this.slowAmount > 0) tags.add('State.Slowed');
+    return tags;
+  }
+
+  /** UE5.8 AISense_Hearing stimulus: alerts opposing bots within radius to investigate noise. */
+  private emitNoiseStimulus(x: number, z: number, radius: number, sourceTeam: Team) {
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (!b.alive || b.team === sourceTeam) continue;
+      if (Math.hypot(b.x - x, b.z - z) <= radius) {
+        b.lastKnownPos = { x, y: 0, z };
+        b.lastKnownUntil = this.worldTime + 4.8;
+      }
+    }
+  }
+
   useAbility(slot: AbilitySlot) {
-    if (!this.alive || (this.phase !== 'live' && this.phase !== 'buy')) return;
+    if (this.phase !== 'live' && this.phase !== 'buy') return;
+    const tags = this.getActiveTags();
+    if (tags.has('State.Dead') || tags.has('State.BuyOpen') || tags.has('State.Planting') || tags.has('State.Defusing')) {
+      return;
+    }
     const def = AGENTS[this.settings.agentId].abilities[slot];
+    // Prevent offensive throws mid-dash; allow defensive dash/heal panic plays even when flashed
+    if (tags.has('State.Dashing') && def.kind !== 'updraft') return;
+    if (tags.has('State.Flashed') && def.kind !== 'dash' && def.kind !== 'heal' && def.kind !== 'ult_resurge') return;
+
     if (slot === 'X') {
       if (this.ultPoints < this.ultRequired) return;
       this.ultPoints = 0;
@@ -1234,6 +1309,8 @@ export class BreachlineEngine {
         this.effects.spawnPulseRing(tx, 0.15, tz, 0xff6230, 6.2, 0.5);
         this.effects.spawnImpact({ x: tx, y: 0.4, z: tz }, 0xffaa33, 14);
         this.audio.playAbility('frag');
+        this.cameraRig.addShake(0.022, 0.34, 28);
+        this.emitNoiseStimulus(tx, tz, 34, this.playerTeam);
         this.bots.forEach((b) => {
           if (!b.alive || b.team === this.playerTeam) return;
           const dist = Math.hypot(b.x - tx, b.z - tz);
@@ -1385,6 +1462,16 @@ export class BreachlineEngine {
     if (!def.suppressed) {
       this.muzzleLightTimer = 0.055;
       this.muzzleLight.intensity = def.category === 'Sniper' ? 7.5 : 4.8;
+      this.emitNoiseStimulus(this.px, this.pz, def.category === 'Sniper' ? 36 : 26, this.playerTeam);
+    } else {
+      this.emitNoiseStimulus(this.px, this.pz, 10, this.playerTeam);
+    }
+    this.cameraRig.addRecoilImpulse(
+      def.category === 'Sniper' ? 0.036 : def.category === 'Rifle' ? 0.0085 : 0.0055,
+      (Math.random() - 0.5) * (def.category === 'Sniper' ? 0.012 : 0.004)
+    );
+    if (def.category === 'Sniper' || def.modelStyle === 'revolver') {
+      this.cameraRig.addShake(def.category === 'Sniper' ? 0.016 : 0.007, 0.16, 40);
     }
     this.audio.playShot(wId, 1.0);
 
@@ -1548,6 +1635,7 @@ export class BreachlineEngine {
     }
     this.hp = Math.max(0, this.hp - remaining);
     this.damageFlash = Math.min(1, this.damageFlash + 0.55);
+    this.cameraRig.addShake(Math.min(0.022, 0.006 + dmg * 0.00018), 0.16, 44);
     const angleToSource = Math.atan2(fromX - this.px, -(fromZ - this.pz));
     this.damageAngle = angleToSource - this.yaw;
 
@@ -1713,6 +1801,9 @@ export class BreachlineEngine {
     this.pz = col.z;
 
     if (nextY <= col.groundY) {
+      if (!this.grounded && this.vy < -3.5) {
+        this.cameraRig.addLandingImpulse(this.vy);
+      }
       this.py = col.groundY;
       this.vy = 0;
       this.grounded = true;
@@ -1721,13 +1812,14 @@ export class BreachlineEngine {
       this.grounded = false;
     }
 
-    // Footstep sound
+    // Footstep sound + sprint noise stimulus (Shift/half-stick walk stays silent!)
     const hSpeed = Math.hypot(this.vx, this.vz);
     if (this.grounded && hSpeed > 1.8 && !this.walking && !this.crouching) {
       this.stepAccum += hSpeed * dt;
       if (this.stepAccum > 2.35) {
         this.stepAccum = 0;
         this.audio.playFootstep(0.055);
+        this.emitNoiseStimulus(this.px, this.pz, 12.5, this.playerTeam);
       }
     }
 
@@ -1764,14 +1856,16 @@ export class BreachlineEngine {
       }
     }
 
-    // Update camera & FOV smoothly
+    // Evaluate UE5.8-style Camera Modifier Stack (FOV, recoil kick, shake, landing dip, strafe roll)
     const targetFov = this.dashTimer > 0 ? 88 : this.isAds ? wDef.adsFov : BASE_FOV;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 13);
+    const strafeInputX = Math.max(-1, Math.min(1, ix));
+    const pov = this.cameraRig.evaluate(dt, strafeInputX, this.dashTimer > 0, targetFov);
+    this.camera.fov = pov.fov;
     this.camera.updateProjectionMatrix();
 
-    const eyeY = this.py + (this.crouching ? CROUCH_EYE : STAND_EYE);
+    const eyeY = this.py + (this.crouching ? CROUCH_EYE : STAND_EYE) + pov.offsetY;
     this.camera.position.set(this.px, eyeY, this.pz);
-    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    this.camera.rotation.set(this.pitch + pov.pitchOffset, this.yaw + pov.yawOffset, pov.rollOffset, 'YXZ');
 
     const scoped = Boolean(this.isAds && wDef.scope);
     const reloadProg = this.reloading ? this.reloadElapsed / Math.max(0.01, wDef.reloadTime) : 0;
@@ -1850,22 +1944,27 @@ export class BreachlineEngine {
       let moveZ = 0;
       if (tgt) {
         b.yaw = Math.atan2(-(tgt.x - b.x), -(tgt.z - b.z));
+        b.lastKnownPos = { x: tgt.x, y: 0, z: tgt.z };
+        b.lastKnownUntil = this.worldTime + 4.5;
         if (!b.targetSeen) {
           b.targetSeen = true;
           b.reactionTimer =
             tuning.reactionMin + Math.random() * (tuning.reactionMax - tuning.reactionMin);
         }
         b.reactionTimer -= dt;
-        // Strafe-counter behavior during duel
+        // Strafe-counter behavior + tactical back-pedal evasion when low HP (<35)
         b.strafeTimer -= dt;
         if (b.strafeTimer <= 0) {
-          b.strafeTimer = 0.7 + Math.random() * 1.1;
+          b.strafeTimer = b.hp < 35 ? 0.45 + Math.random() * 0.55 : 0.7 + Math.random() * 1.1;
           b.strafeDir *= -1;
         }
         const rightX = Math.cos(b.yaw);
         const rightZ = -Math.sin(b.yaw);
-        moveX = rightX * b.strafeDir * 0.65;
-        moveZ = rightZ * b.strafeDir * 0.65;
+        const backX = Math.sin(b.yaw);
+        const backZ = Math.cos(b.yaw);
+        const evadeBack = b.hp < 35 ? 0.52 : 0;
+        moveX = rightX * b.strafeDir * 0.72 + backX * evadeBack;
+        moveZ = rightZ * b.strafeDir * 0.72 + backZ * evadeBack;
 
         // Shoot when reaction ready
         if (b.reactionTimer <= 0 && b.fireCooldown <= 0) {
@@ -1882,9 +1981,26 @@ export class BreachlineEngine {
           dir.normalize();
           const endP = { x: b.x + dir.x * tgt.dist, y: eyeY + dir.y * tgt.dist, z: b.z + dir.z * tgt.dist };
           this.effects.spawnTracer({ x: b.x, y: eyeY - 0.14, z: b.z }, endP, wDef.pelletColor);
-          if (tgt.dist < 28) {
-            this.audio.playShot(b.weaponId, Math.max(0.12, 0.55 * (1 - tgt.dist / 36)));
+
+          // UE5.8-style 3D stereo-panned, distance-attenuated, wall-occluded bot gunfire
+          const distToPlayer = Math.hypot(b.x - this.px, b.z - this.pz);
+          if (distToPlayer < 42) {
+            const pRightX = Math.cos(this.yaw);
+            const pRightZ = -Math.sin(this.yaw);
+            const dxP = (b.x - this.px) / Math.max(0.01, distToPlayer);
+            const dzP = (b.z - this.pz) / Math.max(0.01, distToPlayer);
+            const pan = dxP * pRightX + dzP * pRightZ;
+            const pEye = this.py + (this.crouching ? CROUCH_EYE : STAND_EYE);
+            const wallCheck = raycastMap(this.px, pEye, this.pz, dxP, (eyeY - pEye) / Math.max(0.1, distToPlayer), dzP, distToPlayer, wallColliders, false);
+            this.audio.playShot(b.weaponId, 0.72, {
+              pan,
+              distance: distToPlayer,
+              maxDistance: 42,
+              occluded: wallCheck < distToPlayer - 0.75,
+              priority: tgt.isPlayer ? 8 : 3
+            });
           }
+
           if (hit) {
             const raw = (hs ? Math.min(wDef.damageHead, 92) : wDef.damageBody) * tuning.damageMult;
             if (tgt.isPlayer) {
@@ -1896,25 +2012,28 @@ export class BreachlineEngine {
         }
       } else {
         b.targetSeen = false;
-        // Navigate toward objective
+        // Navigate toward objective or investigate recent hearing/sight stimulus (UE5 Blackboard memory)
         let goal: Vec3 | null = null;
         if (this.spikeState === 'planted') {
           if (b.team === 'defend') {
             goal = this.spikePos;
           } else {
-            // Post-plant defense near Spike site
             const angle = Number(b.id.slice(-1)) * 1.3;
             goal = { x: this.spikePos.x + Math.cos(angle) * 4.5, y: 0, z: this.spikePos.z + Math.sin(angle) * 4.5 };
           }
         } else if (this.spikeState === 'dropped' && b.team === 'attack') {
           goal = this.spikePos;
+        } else if (b.lastKnownPos && (b.lastKnownUntil ?? 0) > this.worldTime) {
+          goal = b.lastKnownPos;
+          if (Math.hypot(goal.x - b.x, goal.z - b.z) < 2.2) {
+            b.lastKnownPos = null;
+          }
         } else if (b.wpIndex < b.waypoints.length) {
           goal = b.waypoints[b.wpIndex];
           if (Math.hypot(goal.x - b.x, goal.z - b.z) < 2.1) {
             b.wpIndex += 1;
           }
         } else {
-          // Patrol between sites
           goal = SITE_ZONES[b.goalSite === 'A' ? 0 : 1].center;
           if (Math.hypot(goal.x - b.x, goal.z - b.z) < 4.5) {
             b.goalSite = b.goalSite === 'A' ? 'B' : 'A';
@@ -2166,6 +2285,7 @@ export class BreachlineEngine {
       if (this.spikeTimer <= 0) {
         this.spikeState = 'detonated';
         this.audio.playSpikeExplode();
+        this.cameraRig.addShake(0.048, 0.95, 22);
         this.effects.spawnPulseRing(this.spikePos.x, 0.3, this.spikePos.z, 0xff5522, 34, 1.1);
         this.finishRound('attack', 'SPIKE DETONATED');
         return;

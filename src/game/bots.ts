@@ -40,6 +40,9 @@ export interface BotEntity {
   defusing: boolean;
   walkPhase: number;
   hitFlash: number;
+  lastKnownPos?: Vec3 | null;
+  lastKnownUntil?: number;
+  retreatUntil?: number;
   mesh: THREE.Group;
   headMesh: THREE.Mesh;
   leftLeg: THREE.Mesh;
