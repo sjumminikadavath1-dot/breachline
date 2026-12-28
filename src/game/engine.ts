@@ -2110,6 +2110,11 @@ export class BreachlineEngine {
       const swing = moving ? Math.sin(b.walkPhase) * 0.48 : 0;
       b.leftLeg.rotation.x = swing;
       b.rightLeg.rotation.x = -swing;
+      if (b.rig) {
+        b.rig.hips.position.y = 0.94 + Math.sin(this.worldTime * 2.4 + b.x) * 0.012;
+        b.rig.leftArm.rotation.z = -0.22 - Math.abs(swing) * 0.06;
+        b.rig.rightArm.rotation.z = 0.18 + Math.abs(swing) * 0.06;
+      }
       b.mesh.position.set(b.x, b.y, b.z);
       b.mesh.rotation.y = b.yaw;
     });

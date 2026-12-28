@@ -1357,3 +1357,118 @@ body {
   letter-spacing: 0.8px;
   color: var(--gold);
 }
+
+/* Realistic Agent Select portrait thumbnails */
+.agent-card {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+.ag-portrait-wrap {
+  width: 64px;
+  min-width: 64px;
+  height: 92px;
+  overflow: hidden;
+  background: #141c24;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+}
+.ag-portrait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 14%;
+  display: block;
+}
+.ag-body {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Hangar 3D Character Viewer Modal */
+.viewer-shell {
+  width: min(920px, 100%);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(14, 21, 28, 0.97);
+  border: 1px solid var(--border);
+  padding: 14px 18px;
+  clip-path: var(--cut);
+}
+.viewer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.viewer-head h2 {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  line-height: 1;
+}
+.viewer-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.viewer-stage {
+  position: relative;
+  width: 100%;
+  height: min(62vh, 460px);
+  background: #11171f;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.viewer-canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.viewer-canvas:active {
+  cursor: grabbing;
+}
+.viewer-concept {
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+.viewer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+@media (max-height: 500px), (max-width: 900px) {
+  .ag-portrait-wrap {
+    width: 48px;
+    min-width: 48px;
+    height: 70px;
+  }
+  .viewer-shell {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .viewer-stage {
+    height: 54vh;
+  }
+  .viewer-head h2 {
+    font-size: 22px;
+  }
+  .viewer-controls .seg-btn {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+}

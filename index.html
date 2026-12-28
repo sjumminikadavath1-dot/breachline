@@ -271,6 +271,7 @@
 
           <div class="menu-cta-row">
             <button id="btn-play" class="btn-play">PLAY MATCH</button>
+            <button id="btn-open-viewer" class="btn-ghost">3D AGENTS</button>
             <button id="btn-menu-settings" class="btn-ghost">SETTINGS</button>
             <button id="btn-menu-fs" class="btn-ghost">FULLSCREEN</button>
           </div>
@@ -289,6 +290,50 @@
         <div class="menu-agents-col">
           <div class="agents-header">SELECT AGENT</div>
           <div id="agent-grid" class="agent-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hangar 3D Character Viewer Modal (adapted from game-dev-character-model) -->
+    <div id="viewer-overlay" class="overlay hidden">
+      <div class="viewer-shell">
+        <div class="viewer-head">
+          <div>
+            <div class="eyebrow">HANGAR INSPECTION · GAME-DEV-CHARACTER-MODEL</div>
+            <h2 id="viewer-title">KESTREL</h2>
+          </div>
+          <div class="viewer-head-actions">
+            <div class="seg-group" id="viewer-mode-group">
+              <button class="seg-btn active" data-vmode="concept">CONCEPT</button>
+              <button class="seg-btn" data-vmode="3d">3D RIG</button>
+            </div>
+            <button class="btn-primary-sm" id="btn-close-viewer">CLOSE</button>
+          </div>
+        </div>
+        <div class="viewer-stage">
+          <div id="viewer-canvas" class="viewer-canvas hidden"></div>
+          <img id="viewer-concept" class="viewer-concept" src="/agents/kestrel.jpg" alt="KESTREL full-body concept" />
+        </div>
+        <div class="viewer-controls">
+          <div class="seg-group" id="viewer-agents-group">
+            <button class="seg-btn active" data-vagent="kestrel">KESTREL</button>
+            <button class="seg-btn" data-vagent="sable">SABLE</button>
+            <button class="seg-btn" data-vagent="vita">VITA</button>
+            <button class="seg-btn" data-vagent="blitz">BLITZ</button>
+          </div>
+          <div class="seg-group hidden" id="viewer-cam-group">
+            <button class="seg-btn active" data-vcam="full">FULL</button>
+            <button class="seg-btn" data-vcam="tq">3/4</button>
+            <button class="seg-btn" data-vcam="back">BACK</button>
+            <button class="seg-btn" data-vcam="face">FACE</button>
+            <button class="seg-btn" data-vcam="half">HALF</button>
+          </div>
+          <div class="seg-group hidden" id="viewer-pose-group">
+            <button class="seg-btn active" data-vpose="relaxed">RELAXED</button>
+            <button class="seg-btn" data-vpose="apose">A-POSE</button>
+            <button class="seg-btn" data-vpose="walk">WALK</button>
+            <button class="seg-btn" data-vpose="run">RUN</button>
+          </div>
         </div>
       </div>
     </div>

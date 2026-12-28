@@ -2,6 +2,7 @@ import './style.css';
 import { AGENT_ORDER, AGENTS, DEFAULT_SETTINGS, WEAPONS } from './game/config';
 import { BreachlineEngine } from './game/engine';
 import { renderBuyMenuMarkup, renderMinimap, renderScoreboardMarkup } from './game/hud';
+import { HangarCharacterViewer, type ViewerCamPreset, type ViewerPose } from './game/characterViewer';
 import type { AbilitySlot, AgentId, Difficulty, GameMode, HudState, PlayerSettings, WeaponId, WeaponSlot } from './game/types';
 
 const STORAGE_KEY = 'breachline_settings_v1';
@@ -102,16 +103,21 @@ function renderAgentCards() {
     const active = settings.agentId === id;
     return `
       <button class="agent-card ${active ? 'active' : ''}" data-agent="${id}" style="border-top-color: ${ag.accent}">
-        <div class="ag-top">
-          <span class="ag-name">${ag.name}</span>
-          <span class="ag-role" style="color:${ag.accent}">${ag.role}</span>
+        <div class="ag-portrait-wrap">
+          <img class="ag-portrait" src="/agents/${id}.jpg" alt="${ag.name}" loading="lazy" />
         </div>
-        <div class="ag-tag">${ag.tagline}</div>
-        <div class="ag-chips">
-          <span class="ag-chip">C · ${ag.abilities.C.name}</span>
-          <span class="ag-chip">Q · ${ag.abilities.Q.name}</span>
-          <span class="ag-chip">E · ${ag.abilities.E.name}</span>
-          <span class="ag-chip">X · ${ag.abilities.X.name}</span>
+        <div class="ag-body">
+          <div class="ag-top">
+            <span class="ag-name">${ag.name}</span>
+            <span class="ag-role" style="color:${ag.accent}">${ag.role}</span>
+          </div>
+          <div class="ag-tag">${ag.tagline}</div>
+          <div class="ag-chips">
+            <span class="ag-chip">C · ${ag.abilities.C.name}</span>
+            <span class="ag-chip">Q · ${ag.abilities.Q.name}</span>
+            <span class="ag-chip">E · ${ag.abilities.E.name}</span>
+            <span class="ag-chip">X · ${ag.abilities.X.name}</span>
+          </div>
         </div>
       </button>`;
   }).join('');
@@ -712,3 +718,77 @@ fetch('/sponsor.json')
     badge.classList.remove('hidden');
   })
   .catch(() => {});
+
+// --- Hangar 3D Character Viewer Modal (lazy WebGL context) ---
+const viewerOverlay = $('viewer-overlay');
+const viewerCanvasWrap = $('viewer-canvas');
+const viewerConcept = $<HTMLImageElement>('viewer-concept');
+const viewerTitle = $('viewer-title');
+const viewerCamGroup = $('viewer-cam-group');
+const viewerPoseGroup = $('viewer-pose-group');
+let charViewer: HangarCharacterViewer | null = null;
+let viewerMode: 'concept' | '3d' = 'concept';
+let viewerAgent: AgentId = settings.agentId;
+
+function syncViewerAgent(id: AgentId) {
+  viewerAgent = id;
+  viewerTitle.textContent = AGENTS[id].name;
+  viewerConcept.src = `/agents/${id}.jpg`;
+  viewerConcept.alt = `${AGENTS[id].name} full-body concept`;
+  document.querySelectorAll('#viewer-agents-group .seg-btn').forEach((b) => {
+    b.classList.toggle('active', (b as HTMLElement).dataset.vagent === id);
+  });
+  if (charViewer) charViewer.setAgent(id);
+}
+
+function setViewerMode(mode: 'concept' | '3d') {
+  viewerMode = mode;
+  const is3d = mode === '3d';
+  viewerConcept.classList.toggle('hidden', is3d);
+  viewerCanvasWrap.classList.toggle('hidden', !is3d);
+  viewerCamGroup.classList.toggle('hidden', !is3d);
+  viewerPoseGroup.classList.toggle('hidden', !is3d);
+  document.querySelectorAll('#viewer-mode-group .seg-btn').forEach((b) => {
+    b.classList.toggle('active', (b as HTMLElement).dataset.vmode === mode);
+  });
+  if (is3d) {
+    if (!charViewer) {
+      charViewer = new HangarCharacterViewer(viewerCanvasWrap);
+      charViewer.setAgent(viewerAgent);
+    }
+    charViewer.start();
+  } else {
+    charViewer?.stop();
+  }
+}
+
+$('btn-open-viewer').addEventListener('click', () => {
+  viewerOverlay.classList.remove('hidden');
+  syncViewerAgent(settings.agentId);
+  setViewerMode(viewerMode);
+});
+$('btn-close-viewer').addEventListener('click', () => {
+  viewerOverlay.classList.add('hidden');
+  charViewer?.stop();
+});
+document.querySelectorAll<HTMLButtonElement>('#viewer-mode-group .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => setViewerMode((b.dataset.vmode as 'concept' | '3d') || 'concept'));
+});
+document.querySelectorAll<HTMLButtonElement>('#viewer-agents-group .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => syncViewerAgent(b.dataset.vagent as AgentId));
+});
+document.querySelectorAll<HTMLButtonElement>('#viewer-cam-group .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('#viewer-cam-group .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    charViewer?.setPreset(b.dataset.vcam as ViewerCamPreset);
+  });
+});
+document.querySelectorAll<HTMLButtonElement>('#viewer-pose-group .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('#viewer-pose-group .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    charViewer?.setPose(b.dataset.vpose as ViewerPose);
+  });
+});
+window.addEventListener('resize', () => {
+  if (!viewerOverlay.classList.contains('hidden')) charViewer?.resize();
+});

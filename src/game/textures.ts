@@ -1153,3 +1153,111 @@ export function createSunlitEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture
   pmrem.dispose();
   return target.texture;
 }
+
+/** Layered PBR character textures & shared normal/eye maps (game-dev-character-model pillars). */
+export interface CharacterMaterialSet {
+  fabricNorm: THREE.CanvasTexture;
+  plateNorm: THREE.CanvasTexture;
+  leatherNorm: THREE.CanvasTexture;
+  eyeMap: THREE.CanvasTexture;
+  skinNorm: THREE.CanvasTexture;
+}
+
+let cachedCharMats: CharacterMaterialSet | null = null;
+
+export function getCharacterMaterialSet(): CharacterMaterialSet {
+  if (cachedCharMats) return cachedCharMats;
+  const rand = seededRand(777);
+
+  // 1. Ripstop / cordura tactical fabric weave normal map
+  const [fc, fctx] = makeCanvas(256, 256);
+  fctx.fillStyle = '#787878';
+  fctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 4) {
+    fctx.fillStyle = i % 16 === 0 ? '#A8A8A8' : '#8C8C8C';
+    fctx.fillRect(i, 0, 1, 256);
+    fctx.fillRect(0, i, 256, 1);
+  }
+  addGrain(fctx, 256, 256, 18, 709);
+  const fabricNorm = heightToNormalTexture(toTex(fc, 3, 3, false), 2.1, 3, 3);
+
+  // 2. Scuffed ceramic ballistic plate normal map
+  const [pc, pctx] = makeCanvas(256, 256);
+  pctx.fillStyle = '#808080';
+  pctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 70; i++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    pctx.strokeStyle = i % 2 === 0 ? '#3E3E3E' : '#B4B4B4';
+    pctx.lineWidth = 0.8 + rand() * 1.4;
+    pctx.beginPath();
+    pctx.moveTo(x, y);
+    pctx.lineTo(x + (rand() - 0.5) * 38, y + (rand() - 0.5) * 26);
+    pctx.stroke();
+  }
+  addGrain(pctx, 256, 256, 14, 711);
+  const plateNorm = heightToNormalTexture(toTex(pc, 1, 1, false), 1.8, 1, 1);
+
+  // 3. Creased leather grain normal map for boots, belts & holsters
+  const [lc, lctx] = makeCanvas(256, 256);
+  lctx.fillStyle = '#808080';
+  lctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 380; i++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    lctx.fillStyle = i % 2 === 0 ? '#A6A6A6' : '#525252';
+    lctx.beginPath();
+    lctx.arc(x, y, 1.8 + rand() * 4.2, 0, Math.PI * 2);
+    lctx.fill();
+  }
+  const leatherNorm = heightToNormalTexture(toTex(lc, 2, 2, false), 2.3, 2, 2);
+
+  // 4. Micro skin pore bump/normal map (fades naturally with camera distance)
+  const [skc, skctx] = makeCanvas(128, 128);
+  skctx.fillStyle = '#808080';
+  skctx.fillRect(0, 0, 128, 128);
+  addGrain(skctx, 128, 128, 22, 717);
+  const skinNorm = heightToNormalTexture(toTex(skc, 2, 2, false), 0.75, 2, 2);
+
+  // 5. Realistic procedural eye globe texture (warm sclera, dark limbal ring, amber/hazel iris fibers, pupil)
+  const [ec, ectx] = makeCanvas(256, 128);
+  ectx.fillStyle = '#ECE4DA'; // warm realistic sclera
+  ectx.fillRect(0, 0, 256, 128);
+  // Subtle lid occlusion top band on globe
+  const lidAO = ectx.createLinearGradient(0, 0, 0, 44);
+  lidAO.addColorStop(0, 'rgba(62,48,40,0.45)');
+  lidAO.addColorStop(1, 'rgba(62,48,40,0)');
+  ectx.fillStyle = lidAO;
+  ectx.fillRect(0, 0, 256, 44);
+  // Iris centered at front (+U=0.5, V=0.5)
+  const cx = 128;
+  const cy = 64;
+  // Dark limbal ring
+  ectx.fillStyle = '#1C1612';
+  ectx.beginPath();
+  ectx.arc(cx, cy, 24, 0, Math.PI * 2);
+  ectx.fill();
+  const irisG = ectx.createRadialGradient(cx, cy, 6, cx, cy, 21);
+  irisG.addColorStop(0, '#C48A45');
+  irisG.addColorStop(0.55, '#6E4E2E');
+  irisG.addColorStop(1, '#2D2016');
+  ectx.fillStyle = irisG;
+  ectx.beginPath();
+  ectx.arc(cx, cy, 21, 0, Math.PI * 2);
+  ectx.fill();
+  // Pupil
+  ectx.fillStyle = '#090909';
+  ectx.beginPath();
+  ectx.arc(cx, cy, 9.5, 0, Math.PI * 2);
+  ectx.fill();
+  // Subtle corneal catchlight glint
+  ectx.fillStyle = 'rgba(255,252,240,0.85)';
+  ectx.beginPath();
+  ectx.arc(cx - 5, cy - 6, 3.2, 0, Math.PI * 2);
+  ectx.fill();
+
+  const eyeMap = toTex(ec, 1, 1, true);
+  cachedCharMats = { fabricNorm, plateNorm, leatherNorm, eyeMap, skinNorm };
+  return cachedCharMats;
+}
+
